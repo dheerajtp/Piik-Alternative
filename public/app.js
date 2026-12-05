@@ -111,14 +111,9 @@
     log: [],
   };
 
-  function loadIce(roomId) {
-    state.icePromise = fetch(`/ice-config?room=${encodeURIComponent(roomId)}`)
-      .then((r) => r.json())
-      .then((c) => {
-        if (Array.isArray(c.iceServers)) rtcConfig = { iceServers: c.iceServers };
-      })
-      .catch(() => {});
-  }
+  const useIce = (servers) => {
+    if (Array.isArray(servers) && servers.length) rtcConfig = { iceServers: servers };
+  };
 
   const setStatus = (s, live) => {
     statusEl.textContent = s;
@@ -253,8 +248,8 @@
     showControls(false);
   }
 
-  function onRoomCreated(roomId) {
-    loadIce(roomId);
+  function onRoomCreated(roomId, ice) {
+    useIce(ice);
     state.roomId = roomId;
     state.inviteUrl = `${location.origin}/r/${roomId}`;
     inviteLink.value = state.inviteUrl;
@@ -464,7 +459,6 @@
   }
 
   async function handleOffer(from, sdp) {
-    await state.icePromise; // relay servers must be known before the connection is created
     let pc = state.peers.get(from);
     if (!pc) pc = viewerCreatePeer(from);
     await pc.setRemoteDescription(new RTCSessionDescription(sdp));
@@ -773,7 +767,7 @@
   function handleMessage(msg) {
     switch (msg.type) {
       case 'room-created':
-        onRoomCreated(msg.roomId);
+        onRoomCreated(msg.roomId, msg.iceServers);
         break;
 
       case 'password-set':
@@ -787,7 +781,7 @@
         break;
 
       case 'joined':
-        loadIce(msg.roomId);
+        useIce(msg.iceServers);
         state.roomId = msg.roomId;
         state.myId = msg.id;
         state.retries = 0;
@@ -911,6 +905,7 @@
           passwordInput.focus();
         }
         joinError.textContent = msg.message;
+        if (!msg.code) showHostError(msg.message); // e.g. too many rooms created from this address
         break;
 
       default:

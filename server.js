@@ -46,37 +46,44 @@ const wss = new WebSocketServer({ server });
 const rooms = new Map();
 
 // Optional Cloudflare TURN relay. Without both variables the app stays on STUN only.
+// Credentials are refreshed in the background and sent only over the WebSocket, to a socket that has
+// created a room or passed the join checks (password, ban, approval). There is no public HTTP route for them.
 const STUN = [{ urls: 'stun:stun.l.google.com:19302' }];
-let turnCache = null;
-app.get('/ice-config', async (req, res) => {
+let iceServers = STUN;
+async function refreshTurn() {
   const { TURN_KEY_ID, TURN_API_TOKEN } = process.env;
-  // Relay credentials only for a live room, so this is not an open relay for anyone who finds the URL.
-  if (!TURN_KEY_ID || !TURN_API_TOKEN || !rooms.has(String(req.query.room || ''))) {
-    res.json({ iceServers: STUN });
-    return;
-  }
+  if (!TURN_KEY_ID || !TURN_API_TOKEN) return;
   try {
-    if (!turnCache || turnCache.exp < Date.now()) {
-      const r = await fetch(
-        `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(TURN_KEY_ID)}/credentials/generate-ice-servers`,
-        {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${TURN_API_TOKEN}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ttl: 86400 }),
-        }
-      );
-      if (!r.ok) throw new Error(`cloudflare ${r.status}`);
-      const data = await r.json();
-      // Browsers block port 53, so a URL on it only adds a timeout.
-      const servers = data.iceServers.map((s) => ({ ...s, urls: [].concat(s.urls).filter((u) => !/:53(\?|$)/.test(u)) }));
-      turnCache = { servers, exp: Date.now() + 6 * 3600 * 1000 };
-    }
-    res.json({ iceServers: turnCache.servers });
+    const r = await fetch(
+      `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(TURN_KEY_ID)}/credentials/generate-ice-servers`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${TURN_API_TOKEN}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ttl: 3600 }),
+      }
+    );
+    if (!r.ok) throw new Error(`cloudflare ${r.status}`);
+    const data = await r.json();
+    // Browsers block port 53, so a URL on it only adds a timeout.
+    iceServers = data.iceServers.map((s) => ({ ...s, urls: [].concat(s.urls).filter((u) => !/:53(\?|$)/.test(u)) }));
   } catch (err) {
-    console.error('ice-config failed', err.message);
-    res.json({ iceServers: STUN });
+    console.error('turn refresh failed', err.message); // keep the previous (or STUN) servers
   }
-});
+}
+if (process.env.TURN_KEY_ID && process.env.TURN_API_TOKEN) {
+  refreshTurn();
+  setInterval(refreshTurn, 20 * 60 * 1000).unref(); // credentials last 1 hour
+}
+
+// Best-effort cap on rooms created per client address (X-Forwarded-For is spoofable if port 8787 is hit directly).
+const createLog = new Map();
+function tooManyRooms(ip) {
+  const now = Date.now();
+  const recent = (createLog.get(ip) || []).filter((t) => now - t < 3600 * 1000);
+  recent.push(now);
+  createLog.set(ip, recent);
+  return recent.length > 10;
+}
 
 function token(bytes = 8) {
   return crypto.randomBytes(bytes).toString('base64url');
@@ -133,6 +140,7 @@ function admit(room, ws, roomId, name) {
   room.viewers.set(id, ws);
   send(ws, {
     type: 'joined',
+    iceServers,
     id,
     roomId,
     members: roomMembers(room),
@@ -158,7 +166,8 @@ function closeRoom(roomId, reason) {
   rooms.delete(roomId);
 }
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
+  ws._ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
   ws.meta = { role: null, roomId: null, name: null, id: null };
   ws.isAlive = true;
   ws.on('pong', () => {
@@ -182,10 +191,14 @@ wss.on('connection', (ws) => {
 function handle(ws, msg) {
   switch (msg.type) {
     case 'create-room': {
+      if (tooManyRooms(ws._ip)) {
+        send(ws, { type: 'error', message: 'Too many rooms from this address. Try again later.' });
+        return;
+      }
       const roomId = newRoomId();
       rooms.set(roomId, { host: ws, viewers: new Map(), password: null, quality: 'source', paused: false, recording: false, banned: new Set(), muted: new Set(), approval: false, pending: new Map(), tokens: new Set() });
       ws.meta = { role: 'host', roomId, name: 'Host', id: HOST_ID };
-      send(ws, { type: 'room-created', roomId });
+      send(ws, { type: 'room-created', roomId, iceServers });
       break;
     }
 
