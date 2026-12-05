@@ -1,0 +1,12 @@
+# Docker Swarm stack (no `docker compose up`). Host-mode port so AIC Cloud's proxy can reach it:
+# watch.ruveta.dev -> VPS port 8787 is set in the AIC dashboard.
+services:
+  piik:
+    image: piik:latest
+    ports:
+      - target: 8787
+        published: 8787
+        mode: host
+    deploy:
+      restart_policy:
+        condition: any
