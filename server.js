@@ -80,7 +80,7 @@ if (process.env.TURN_KEY_ID && process.env.TURN_API_TOKEN) {
 // proxy, can still forge it, so this limits casual abuse only.
 const createLog = new Map(); // ip -> creation timestamps within the last hour
 const MAX_ROOMS_PER_HOUR = 10; // per address
-const MAX_ROOMS_PER_HOUR_ALL = 100; // backstop: also bounds the table, since each address needs a creation to be tracked
+const MAX_ROOMS_PER_HOUR_ALL = 1000; // memory bound only, far above real use, so a flood cannot lock everyone out for long
 let allCreated = [];
 // IPv6 clients get a whole /64 each, so one person cannot rotate through addresses; IPv4 is used as is.
 function ipKey(ip) {
@@ -213,6 +213,7 @@ wss.on('connection', (ws, req) => {
 function handle(ws, msg) {
   switch (msg.type) {
     case 'create-room': {
+      if (ws.meta.role === 'host' && rooms.has(ws.meta.roomId)) return; // one room per connection (the client closes it to stop)
       if (tooManyRooms(ws._ip)) {
         send(ws, { type: 'error', message: 'Too many rooms from this address. Try again later.' });
         return;
