@@ -75,15 +75,25 @@ if (process.env.TURN_KEY_ID && process.env.TURN_API_TOKEN) {
   setInterval(refreshTurn, 20 * 60 * 1000).unref(); // credentials last 1 hour
 }
 
-// Best-effort cap on rooms created per client address (X-Forwarded-For is spoofable if port 8787 is hit directly).
-const createLog = new Map();
+// Best-effort cap on rooms created per client address. The address is the last X-Forwarded-For entry (the one
+// the proxy in front appended), else the socket address. Anyone who reaches port 8787 directly, bypassing the
+// proxy, can still forge it, so this limits casual abuse only.
+const createLog = new Map(); // ip -> creation timestamps within the last hour
+const MAX_ROOMS_PER_HOUR = 10;
+const MAX_TRACKED_IPS = 5000;
 function tooManyRooms(ip) {
   const now = Date.now();
   const recent = (createLog.get(ip) || []).filter((t) => now - t < 3600 * 1000);
+  if (recent.length >= MAX_ROOMS_PER_HOUR) return true; // a rejected attempt is not recorded
+  if (!createLog.has(ip) && createLog.size >= MAX_TRACKED_IPS) createLog.delete(createLog.keys().next().value);
   recent.push(now);
   createLog.set(ip, recent);
-  return recent.length > 10;
+  return false;
 }
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, times] of createLog) if (now - times[times.length - 1] > 3600 * 1000) createLog.delete(ip);
+}, 10 * 60 * 1000).unref();
 
 function token(bytes = 8) {
   return crypto.randomBytes(bytes).toString('base64url');
@@ -167,7 +177,7 @@ function closeRoom(roomId, reason) {
 }
 
 wss.on('connection', (ws, req) => {
-  ws._ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  ws._ip = String(req.headers['x-forwarded-for'] || '').split(',').pop().trim().slice(0, 64) || req.socket.remoteAddress || 'unknown';
   ws.meta = { role: null, roomId: null, name: null, id: null };
   ws.isAlive = true;
   ws.on('pong', () => {
