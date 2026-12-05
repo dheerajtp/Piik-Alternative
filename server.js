@@ -79,14 +79,26 @@ if (process.env.TURN_KEY_ID && process.env.TURN_API_TOKEN) {
 // the proxy in front appended), else the socket address. Anyone who reaches port 8787 directly, bypassing the
 // proxy, can still forge it, so this limits casual abuse only.
 const createLog = new Map(); // ip -> creation timestamps within the last hour
-const MAX_ROOMS_PER_HOUR = 10;
-const MAX_TRACKED_IPS = 5000;
-function tooManyRooms(ip) {
+const MAX_ROOMS_PER_HOUR = 10; // per address
+const MAX_ROOMS_PER_HOUR_ALL = 100; // backstop: also bounds the table, since each address needs a creation to be tracked
+let allCreated = [];
+// IPv6 clients get a whole /64 each, so one person cannot rotate through addresses; IPv4 is used as is.
+function ipKey(ip) {
+  if (!ip.includes(':') || ip.startsWith('::ffff:')) return ip;
+  const [h, t = ''] = ip.split('::');
+  const head = h.split(':').filter(Boolean);
+  const tail = t.split(':').filter(Boolean);
+  const full = [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail];
+  return full.slice(0, 4).join(':');
+}
+function tooManyRooms(rawIp) {
   const now = Date.now();
+  const ip = ipKey(rawIp);
+  allCreated = allCreated.filter((t) => now - t < 3600 * 1000);
   const recent = (createLog.get(ip) || []).filter((t) => now - t < 3600 * 1000);
-  if (recent.length >= MAX_ROOMS_PER_HOUR) return true; // a rejected attempt is not recorded
-  if (!createLog.has(ip) && createLog.size >= MAX_TRACKED_IPS) createLog.delete(createLog.keys().next().value);
+  if (allCreated.length >= MAX_ROOMS_PER_HOUR_ALL || recent.length >= MAX_ROOMS_PER_HOUR) return true; // rejected attempts are not recorded
   recent.push(now);
+  allCreated.push(now);
   createLog.set(ip, recent);
   return false;
 }
