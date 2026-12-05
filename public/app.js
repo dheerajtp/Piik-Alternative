@@ -4,6 +4,7 @@
   const RTC_CONFIG = {
     iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
   };
+  let rtcConfig = RTC_CONFIG; // replaced by /ice-config (adds a TURN relay when the server has one)
 
   const HOST_ID = 'host';
   const THEME_KEY = 'piik-theme';
@@ -109,6 +110,15 @@
     retryTimer: null,
     log: [],
   };
+
+  function loadIce(roomId) {
+    state.icePromise = fetch(`/ice-config?room=${encodeURIComponent(roomId)}`)
+      .then((r) => r.json())
+      .then((c) => {
+        if (Array.isArray(c.iceServers)) rtcConfig = { iceServers: c.iceServers };
+      })
+      .catch(() => {});
+  }
 
   const setStatus = (s, live) => {
     statusEl.textContent = s;
@@ -244,6 +254,7 @@
   }
 
   function onRoomCreated(roomId) {
+    loadIce(roomId);
     state.roomId = roomId;
     state.inviteUrl = `${location.origin}/r/${roomId}`;
     inviteLink.value = state.inviteUrl;
@@ -275,7 +286,7 @@
   }
 
   function hostCreatePeer(viewerId) {
-    const pc = new RTCPeerConnection(RTC_CONFIG);
+    const pc = new RTCPeerConnection(rtcConfig);
     state.peers.set(viewerId, pc);
     pc._pendingIce = [];
 
@@ -430,7 +441,7 @@
   }
 
   function viewerCreatePeer(hostId) {
-    const pc = new RTCPeerConnection(RTC_CONFIG);
+    const pc = new RTCPeerConnection(rtcConfig);
     state.peers.set(hostId, pc);
     pc._pendingIce = [];
 
@@ -453,6 +464,7 @@
   }
 
   async function handleOffer(from, sdp) {
+    await state.icePromise; // relay servers must be known before the connection is created
     let pc = state.peers.get(from);
     if (!pc) pc = viewerCreatePeer(from);
     await pc.setRemoteDescription(new RTCSessionDescription(sdp));
@@ -460,11 +472,23 @@
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
     wsSend({ type: 'answer', to: from, sdp: pc.localDescription });
-    hideStageNote();
-    setStatus('live', true);
+    // "live" is set when the video really plays (see the `playing` listener), not when the offer is answered.
+    setStatus('connecting\u2026');
+    clearTimeout(state.videoTimer);
+    state.videoTimer = setTimeout(() => {
+      if (video.readyState < 2) showStageNote('No video yet. If this stays blank, your network or the host\u2019s may be blocking direct video.');
+    }, 12000);
     joinPane.classList.add('hidden');
     placeholder.classList.add('hidden');
   }
+
+  video.addEventListener('playing', () => {
+    if (state.role === 'viewer') {
+      clearTimeout(state.videoTimer);
+      hideStageNote();
+      setStatus('live', true);
+    }
+  });
 
   async function handleAnswer(from, sdp) {
     const pc = state.peers.get(from);
@@ -763,6 +787,7 @@
         break;
 
       case 'joined':
+        loadIce(msg.roomId);
         state.roomId = msg.roomId;
         state.myId = msg.id;
         state.retries = 0;

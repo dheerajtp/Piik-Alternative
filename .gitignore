@@ -13,3 +13,6 @@ logs/
 Thumbs.db
 .idea/
 .vscode/
+
+# server relay secrets
+piik.env

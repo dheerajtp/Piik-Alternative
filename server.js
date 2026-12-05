@@ -45,6 +45,39 @@ const wss = new WebSocketServer({ server });
 // rooms: roomId -> { host: ws|null, viewers: Map<id, ws>, password, quality, paused, recording, banned/muted: Set<lowercase name> }
 const rooms = new Map();
 
+// Optional Cloudflare TURN relay. Without both variables the app stays on STUN only.
+const STUN = [{ urls: 'stun:stun.l.google.com:19302' }];
+let turnCache = null;
+app.get('/ice-config', async (req, res) => {
+  const { TURN_KEY_ID, TURN_API_TOKEN } = process.env;
+  // Relay credentials only for a live room, so this is not an open relay for anyone who finds the URL.
+  if (!TURN_KEY_ID || !TURN_API_TOKEN || !rooms.has(String(req.query.room || ''))) {
+    res.json({ iceServers: STUN });
+    return;
+  }
+  try {
+    if (!turnCache || turnCache.exp < Date.now()) {
+      const r = await fetch(
+        `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(TURN_KEY_ID)}/credentials/generate-ice-servers`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${TURN_API_TOKEN}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ttl: 86400 }),
+        }
+      );
+      if (!r.ok) throw new Error(`cloudflare ${r.status}`);
+      const data = await r.json();
+      // Browsers block port 53, so a URL on it only adds a timeout.
+      const servers = data.iceServers.map((s) => ({ ...s, urls: [].concat(s.urls).filter((u) => !/:53(\?|$)/.test(u)) }));
+      turnCache = { servers, exp: Date.now() + 6 * 3600 * 1000 };
+    }
+    res.json({ iceServers: turnCache.servers });
+  } catch (err) {
+    console.error('ice-config failed', err.message);
+    res.json({ iceServers: STUN });
+  }
+});
+
 function token(bytes = 8) {
   return crypto.randomBytes(bytes).toString('base64url');
 }

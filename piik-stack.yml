@@ -1,8 +1,13 @@
 # Docker Swarm stack (no `docker compose up`). Host-mode port so AIC Cloud's proxy can reach it:
 # watch.ruveta.dev -> VPS port 8787 is set in the AIC dashboard.
+# Optional relay secrets live in /opt/piik/piik.env on the server (not in git): TURN_KEY_ID=..., TURN_API_TOKEN=...
+# The file must exist (it may be empty); the container loads it the way the Variant Rescue stack loads its .env.
 services:
   piik:
     image: piik:latest
+    command: ["sh", "-c", "set -a; . /run/piik.env; exec node server.js"]
+    volumes:
+      - ./piik.env:/run/piik.env:ro
     ports:
       - target: 8787
         published: 8787
