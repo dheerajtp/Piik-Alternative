@@ -44,6 +44,7 @@ const wss = new WebSocketServer({ server });
 
 // rooms: roomId -> { host: ws|null, viewers: Map<id, ws>, password, quality, paused, recording, banned/muted: Set<lowercase name> }
 const rooms = new Map();
+const MAX_ROOMS = 500; // hard bound on open rooms
 
 // Optional Cloudflare TURN relay. Without both variables the app stays on STUN only.
 // Credentials are refreshed in the background and sent only over the WebSocket, to a socket that has
@@ -213,7 +214,11 @@ wss.on('connection', (ws, req) => {
 function handle(ws, msg) {
   switch (msg.type) {
     case 'create-room': {
-      if (ws.meta.role === 'host' && rooms.has(ws.meta.roomId)) return; // one room per connection (the client closes it to stop)
+      if (ws.meta.role || ws._pending) return; // a connection that already hosts, watches or waits cannot start a room
+      if (rooms.size >= MAX_ROOMS) {
+        send(ws, { type: 'error', message: 'The server is busy. Try again later.' });
+        return;
+      }
       if (tooManyRooms(ws._ip)) {
         send(ws, { type: 'error', message: 'Too many rooms from this address. Try again later.' });
         return;
