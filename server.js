@@ -45,6 +45,7 @@ const wss = new WebSocketServer({ server });
 // rooms: roomId -> { host: ws|null, viewers: Map<id, ws>, password, quality, paused, recording, banned/muted: Set<lowercase name> }
 const rooms = new Map();
 const MAX_ROOMS = 500; // hard bound on open rooms
+const MAX_LIVE_ROOMS_PER_ADDRESS = 3; // open rooms at once, so a few addresses cannot fill MAX_ROOMS
 
 // Optional Cloudflare TURN relay. Without both variables the app stays on STUN only.
 // Credentials are refreshed in the background and sent only over the WebSocket, to a socket that has
@@ -215,6 +216,13 @@ function handle(ws, msg) {
   switch (msg.type) {
     case 'create-room': {
       if (ws.meta.role || ws._pending) return; // a connection that already hosts, watches or waits cannot start a room
+      const key = ipKey(ws._ip);
+      let live = 0;
+      for (const r of rooms.values()) if (r.ip === key) live++;
+      if (live >= MAX_LIVE_ROOMS_PER_ADDRESS) {
+        send(ws, { type: 'error', message: 'You already have rooms open. Stop one first.' });
+        return;
+      }
       if (rooms.size >= MAX_ROOMS) {
         send(ws, { type: 'error', message: 'The server is busy. Try again later.' });
         return;
@@ -224,7 +232,7 @@ function handle(ws, msg) {
         return;
       }
       const roomId = newRoomId();
-      rooms.set(roomId, { host: ws, viewers: new Map(), password: null, quality: 'source', paused: false, recording: false, banned: new Set(), muted: new Set(), approval: false, pending: new Map(), tokens: new Set() });
+      rooms.set(roomId, { ip: key, host: ws, viewers: new Map(), password: null, quality: 'source', paused: false, recording: false, banned: new Set(), muted: new Set(), approval: false, pending: new Map(), tokens: new Set() });
       ws.meta = { role: 'host', roomId, name: 'Host', id: HOST_ID };
       send(ws, { type: 'room-created', roomId, iceServers });
       break;
