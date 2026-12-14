@@ -25,3 +25,8 @@ P3 (transport), P4 (protocol), P5 (history), P6 (title badge), P7 (pop-out page)
 - Manual: host starts sharing, clicks Pop out; window shows existing history, shows new viewer messages live, and a message typed there appears for viewers and in the main chat; closing main tab shows the offline banner; reopening pop-out after more messages restores last 200.
 - Hidden tab shows `(N)` and clears on focus; viewer unaffected otherwise.
 - Pop-out button not visible for viewers or at <=820px. Append `## Result`.
+
+## Result
+Changed `public/app.js` (log cap 200, `mine`, BroadcastChannel hello/log/item/status/send, popout button handler, title badge), `public/index.html` (`#popoutBtn`), `public/style.css` (hidden <=820px), new `public/chat-popout.html`.
+Checks: `node --check public/app.js` PASS. Manual browser checks (pop-out flow, offline banner, title badge) NOT RUN (no browser here).
+Notes: button is unhidden in `startHost` when BroadcastChannel exists; `send` is ignored unless `state.role==='host'`. Status heartbeat runs every 2s only for host.

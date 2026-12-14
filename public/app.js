@@ -62,6 +62,7 @@
   const pausedOverlay = $('pausedOverlay');
   const qualityBadge = $('qualityBadge');
   const exportBtn = $('exportBtn');
+  const popoutBtn = $('popoutBtn');
 
   const REACTIONS = ['\u{1F44D}', '\u2764\uFE0F', '\u{1F602}', '\u{1F389}', '\u{1F62E}', '\u{1F44F}'];
   const QUALITY_KEY = 'piik-quality';
@@ -95,6 +96,8 @@
     inviteUrl: '',
     chatPinned: true,
     unread: 0,
+    sheetUnread: 0,
+    titleUnread: 0,
     audioCtx: null,
     audioSource: null,
     gainNode: null,
@@ -188,7 +191,42 @@
     }
   }
 
+  const baseTitle = document.title;
+  const chan = 'BroadcastChannel' in window ? new BroadcastChannel('piik-chat') : null;
+  const popoutPost = (m) => chan && chan.postMessage(m);
+  const toItem = (l) => ({
+    type: l.system ? 'sys' : 'chat',
+    name: l.name || '',
+    text: l.text,
+    ts: l.ts,
+    mine: !!l.mine,
+  });
+  const popoutStatus = () =>
+    popoutPost({
+      k: 'status',
+      connected: !!state.ws && state.ws.readyState === WebSocket.OPEN,
+      room: state.roomId,
+    });
+  if (chan) {
+    chan.onmessage = (e) => {
+      const m = e.data || {};
+      if (state.role !== 'host') return;
+      if (m.k === 'hello') {
+        popoutPost({ k: 'log', items: state.log.map(toItem) });
+        popoutStatus();
+      } else if (m.k === 'send' && typeof m.text === 'string') {
+        const text = m.text.trim();
+        if (text.length >= 1 && text.length <= 1000) wsSend({ type: 'chat', text });
+      }
+    };
+    setInterval(() => state.role === 'host' && popoutStatus(), 2000);
+  }
+
   document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.titleUnread) {
+      state.titleUnread = 0;
+      document.title = baseTitle;
+    }
     if (document.visibilityState === 'visible' && state.role === 'host') {
       requestWakeLock();
     }
@@ -210,6 +248,7 @@
 
     state.role = 'host';
     state.name = 'Host';
+    if (chan) popoutBtn.classList.remove('hidden');
     state.myId = HOST_ID;
     video.srcObject = state.localStream;
     video.muted = true;
@@ -249,6 +288,7 @@
     inviteLink.value = state.inviteUrl;
     qrImg.src = `/qr?text=${encodeURIComponent(state.inviteUrl)}`;
     sharePanel.classList.remove('hidden');
+    setSheet('controls');
     addMember(HOST_ID, 'Host');
 
     copyBtn.onclick = async () => {
@@ -771,6 +811,7 @@
         (msg.members || []).forEach((m) => addMember(m.id, m.name));
         enableChat();
         viewerPanel.classList.remove('hidden');
+        setSheet('chat');
         joinPane.classList.add('hidden');
         placeholder.classList.add('hidden');
         if (msg.quality) {
@@ -995,7 +1036,37 @@
     });
   }
 
-  function afterAppend(isChat) {
+  const sidebarEl = document.querySelector('.sidebar');
+  const tabChatBadge = $('tabChatBadge');
+
+  function updateSheetBadge() {
+    tabChatBadge.textContent = state.sheetUnread > 9 ? '9+' : state.sheetUnread;
+    tabChatBadge.classList.toggle('hidden', !state.sheetUnread);
+  }
+
+  function setSheet(which) {
+    sidebarEl.dataset.sheet = which;
+    $('tabControls').setAttribute('aria-selected', which === 'controls');
+    $('tabChat').setAttribute('aria-selected', which === 'chat');
+    if (which === 'chat') {
+      state.chatPinned = true;
+      state.sheetUnread = 0;
+      updateSheetBadge();
+      messages.scrollTop = messages.scrollHeight;
+    }
+  }
+  $('tabControls').onclick = () => setSheet('controls');
+  $('tabChat').onclick = () => setSheet('chat');
+
+  function afterAppend(isChat, mine) {
+    if (isChat && !mine && document.hidden) {
+      state.titleUnread += 1;
+      document.title = `(${state.titleUnread}) ${baseTitle}`;
+    }
+    if (isChat && sidebarEl.dataset.sheet === 'controls') {
+      state.sheetUnread += 1;
+      updateSheetBadge();
+    }
     if (state.chatPinned) {
       messages.scrollTop = messages.scrollHeight;
     } else if (isChat) {
@@ -1031,8 +1102,12 @@
     renderMessageBody(body, text);
     el.appendChild(body);
     messages.appendChild(el);
-    state.log.push({ ts: ts || Date.now(), name, text });
-    afterAppend(true);
+    const mine = name === state.name;
+    const entry = { ts: ts || Date.now(), name, text, mine };
+    state.log.push(entry);
+    if (state.log.length > 200) state.log.shift();
+    popoutPost({ k: 'item', item: toItem(entry) });
+    afterAppend(true, mine);
   }
 
   function appendSystem(text) {
@@ -1041,7 +1116,10 @@
     el.className = 'system';
     el.textContent = text;
     messages.appendChild(el);
-    state.log.push({ ts: Date.now(), system: true, text });
+    const entry = { ts: Date.now(), system: true, text };
+    state.log.push(entry);
+    if (state.log.length > 200) state.log.shift();
+    popoutPost({ k: 'item', item: toItem(entry) });
     afterAppend(false);
   }
 
@@ -1250,6 +1328,11 @@
   volumeRange.addEventListener('input', () => setVolume(Number(volumeRange.value)));
   pauseShareBtn.onclick = togglePause;
   exportBtn.onclick = downloadTranscript;
+  popoutBtn.onclick = () => {
+    if (!window.open('/chat-popout.html', 'piikchat', 'popup,width=380,height=560')) {
+      appendSystem('Pop-up blocked \u2014 allow pop-ups for this site.');
+    }
+  };
   initReactions();
 
   messages.addEventListener('scroll', () => {

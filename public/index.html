@@ -142,7 +142,11 @@
         <button id="playBtn" class="play hidden">&#9654; Play</button>
       </section>
 
-      <aside class="sidebar">
+      <aside class="sidebar" data-sheet="controls">
+        <div id="sheetTabs" class="sheet-tabs" role="tablist">
+          <button id="tabControls" role="tab" aria-selected="true">Controls</button>
+          <button id="tabChat" role="tab" aria-selected="false">Chat <span id="tabChatBadge" class="badge hidden"></span></button>
+        </div>
         <div id="sharePanel" class="panel hidden">
           <label>Invite link</label>
           <div class="row">
@@ -209,6 +213,9 @@
             <span>Chat</span>
             <button id="chatNew" class="badge hidden" type="button">New messages</button>
             <span id="memberCount" class="muted"></span>
+            <button id="popoutBtn" class="icon-link hidden" type="button" title="Pop out chat" aria-label="Pop out chat">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>
+            </button>
             <button id="exportBtn" class="icon-link" type="button" title="Download transcript" aria-label="Download transcript">
               <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
             </button>

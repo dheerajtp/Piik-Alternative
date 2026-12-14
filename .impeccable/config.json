@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "public/chat-popout.html"
+        ],
+        "createdAt": "2026-12-14T16:25:40.196Z",
+        "reason": "Claude judgment, not user-confirmed: pop-out mirrors the app's existing light theme (--bg #f5efe4 in public/style.css), kept for consistency"
+      }
+    ]
+  }
+}

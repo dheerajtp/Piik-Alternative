@@ -25,3 +25,8 @@ P1 (layout), P2 (unread) — run `grep -E '^\| (P1|P2) ' 00-README.md`.
 - Browser at 390x844 (host and viewer): tabs switch; chat pane fills all height under the video; video keeps playing/ same element across switches; badge increments while on Controls and clears on opening Chat.
 - At 1280x800 the layout is visually unchanged and `#sheetTabs` is not visible.
 - Append `## Result`.
+
+## Result
+Changed `public/index.html` (sheetTabs, `data-sheet` on sidebar), `public/style.css` (hidden tabs by default; <=820px segmented bar, stage 46dvh with vh fallback, pane switching, safe-area padding), `public/app.js` (`state.sheetUnread`, `setSheet`, badge, unread counted in `afterAppend` for chat only; host defaults to controls, viewer to chat).
+Checks: `node --check public/app.js` PASS. Browser checks (390x844, 1280x800) NOT RUN (no browser here).
+Note: sheetUnread also increments on desktop for host (tabs/badge hidden there; harmless).

@@ -565,6 +565,10 @@ button.toggle.on {
   padding: 15px;
 }
 
+.sheet-tabs {
+  display: none;
+}
+
 .panel.chat {
   flex: 1;
   display: flex;
@@ -895,11 +899,60 @@ body.theater .sidebar {
 
 
 @media (max-width: 820px) {
+  #popoutBtn {
+    display: none;
+  }
+
   .layout {
     grid-template-columns: 1fr;
-    grid-template-rows: minmax(240px, 46vh) 1fr;
+    grid-template-rows: auto 1fr;
     padding: 12px;
     gap: 12px;
+    min-height: 0;
+  }
+
+  .stage {
+    min-height: 0;
+    height: 46vh;
+    height: 46dvh;
+  }
+
+  .sidebar {
+    min-height: 0;
+  }
+
+  .sheet-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    background: var(--panel-solid);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+  }
+
+  .sheet-tabs button {
+    flex: 1;
+  }
+
+  .sheet-tabs button[aria-selected='true'] {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  .sidebar[data-sheet='chat'] #sharePanel,
+  .sidebar[data-sheet='chat'] #viewerPanel,
+  .sidebar[data-sheet='controls'] .panel.chat {
+    display: none;
+  }
+
+  .sidebar > .panel:not(.chat) {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .chat-form {
+    padding-bottom: calc(13px + env(safe-area-inset-bottom));
   }
 
   .placeholder h1 {

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Piik chat</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f5efe4; --text:#241f19; --faint:#988d7c; --line:rgba(60,45,25,.15); --accent:#d68a29; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#100f12; --text:#f4efe7; --faint:#726a78; --line:rgba(255,255,255,.1); --accent:#e6a95c; } }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+  #banner { padding: 6px 10px; background: var(--accent); color: #000; font-weight: 600; }
+  #list { flex: 1; overflow-y: auto; padding: 10px; }
+  .msg { margin-bottom: 8px; overflow-wrap: anywhere; }
+  .who { font-weight: 600; }
+  .msg.mine .who { color: var(--accent); }
+  .time { margin-left: 6px; color: var(--faint); font-size: 11px; font-weight: 400; }
+  .sys { color: var(--faint); font-style: italic; margin-bottom: 8px; }
+  form { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--line); }
+  input { flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; }
+  button { padding: 7px 12px; border: 0; border-radius: 8px; background: var(--accent); color: #000; font: inherit; font-weight: 600; cursor: pointer; }
+  input:disabled, button:disabled { opacity: .5; cursor: not-allowed; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div id="banner" class="hidden">Main Piik tab is closed</div>
+<div id="list"></div>
+<form id="form">
+  <input id="input" maxlength="1000" placeholder="Message" autocomplete="off" />
+  <button id="send" type="submit">Send</button>
+</form>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const list = $('list'), banner = $('banner'), input = $('input'), send = $('send');
+  if (!('BroadcastChannel' in window)) {
+    list.textContent = 'This browser does not support the chat pop-out.';
+    banner.classList.add('hidden');
+    input.disabled = send.disabled = true;
+    return;
+  }
+  const chan = new BroadcastChannel('piik-chat');
+  let offTimer;
+  const setOnline = (on) => {
+    banner.classList.toggle('hidden', on);
+    input.disabled = send.disabled = !on;
+  };
+  const watchdog = () => { clearTimeout(offTimer); offTimer = setTimeout(() => setOnline(false), 5000); };
+  const add = (it) => {
+    const atBottom = list.scrollTop + list.clientHeight >= list.scrollHeight - 20;
+    const el = document.createElement('div');
+    if (it.type === 'sys') {
+      el.className = 'sys';
+      el.textContent = it.text;
+    } else {
+      el.className = 'msg' + (it.mine ? ' mine' : '');
+      const who = document.createElement('div');
+      who.className = 'who';
+      who.textContent = it.mine ? it.name + ' (you)' : it.name;
+      const t = document.createElement('span');
+      t.className = 'time';
+      t.textContent = new Date(it.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      who.appendChild(t);
+      const body = document.createElement('div');
+      body.textContent = it.text;
+      el.append(who, body);
+    }
+    list.appendChild(el);
+    if (atBottom) list.scrollTop = list.scrollHeight;
+  };
+  chan.onmessage = (e) => {
+    const m = e.data || {};
+    if (m.k === 'log' && Array.isArray(m.items)) {
+      list.textContent = '';
+      m.items.forEach(add);
+      list.scrollTop = list.scrollHeight;
+    } else if (m.k === 'item' && m.item) add(m.item);
+    else if (m.k === 'status') { setOnline(!!m.connected); watchdog(); }
+  };
+  $('form').onsubmit = (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text || input.disabled) return;
+    chan.postMessage({ k: 'send', text });
+    input.value = '';
+  };
+  setOnline(false);
+  watchdog();
+  chan.postMessage({ k: 'hello' });
+})();
+</script>
+</body>
+</html>
