@@ -355,7 +355,7 @@ body::after {
   }
 }
 
-.placeholder h1 {
+.placeholder :is(h1, h2) {
   margin: 0;
   font-size: 30px;
   font-weight: 600;
@@ -902,7 +902,7 @@ body.theater .sidebar {
     gap: 12px;
   }
 
-  .placeholder h1 {
+  .placeholder :is(h1, h2) {
     font-size: 24px;
   }
 
