@@ -17,7 +17,10 @@ const app = express();
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
-app.get('/r/:roomId', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+app.get('/r/:roomId', (req, res) => {
+  res.set('X-Robots-Tag', 'noindex, nofollow');
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
 app.get('/healthz', (req, res) => res.json({ status: 'ok' }));
 
 app.get('/qr', async (req, res) => {
